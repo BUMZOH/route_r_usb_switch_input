@@ -1,8 +1,16 @@
 # RI-SWCB1からのF13キー入力をグローバルホットキーとして検知する。
 # スイッチが押されたらラベルに「アラーム停止」と表示する。
 # リセットボタンで初期表示に戻し、繰り返しテストできるようにする。
+#
+# ＜注意事項＞
+# 本プログラムはRI-SWCB1の動作確認を目的とした簡易プログラムである。
+# keyboardのコールバックはメインスレッドとは別のスレッドで実行される。
+# 本プログラムでは、その別スレッドからTkinterウィジェットを直接操作する。
+# 通常は動作するが、GUIの状態や終了処理のタイミングによっては
+# エラーが発生する可能性がある。
+# 業務用アプリではqueue.Queue()を使用してメインスレッドに通知を渡し、
+# メインスレッドからTkinterウィジェットを操作する方法の方が安全である。
 
-import queue
 import tkinter as tk
 from tkinter import ttk
 
@@ -13,9 +21,6 @@ import keyboard
 # メイン処理
 # -----------------------------------------------------------------------------
 def main():
-    # スレッド間でスイッチ入力を安全に受け渡すためのキューを作成する。
-    event_queue = queue.Queue()
-
     # メインウィンドウを作成する。
     root = tk.Tk()
     root.title("F13スイッチ入力テスト")
@@ -35,8 +40,8 @@ def main():
     lbl_status.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
     def reset_alarm():
-        # ボタンの処理はメインスレッドで実行されるため、
-        # キューを経由せずにラベルを直接初期化できる。
+        # ラベルを初期表示に戻す。
+        # この処理はTkinterのメインスレッドで実行される。
         lbl_status.config(text="スイッチ入力待機中...")
 
     # ラベルの右側にリセットボタンを配置する。
@@ -48,30 +53,15 @@ def main():
     btn_reset.pack(side=tk.RIGHT, padx=(10, 0))
 
     def stop_alarm():
-        # ホットキーのコールバックは別スレッドで実行される。
-        # Tkinterを直接操作せず、キューに通知を登録する。
-        event_queue.put("アラーム停止")
-
-    def check_queue():
-        # メインスレッドでキューに登録された通知を確認する。
-        try:
-            while True:
-                message = event_queue.get_nowait()
-                lbl_status.config(text=message)
-        except queue.Empty:
-            # キューが空になったら今回の確認処理を終了する。
-            pass
-
-        # 100ミリ秒後に再びキューを確認する。
-        root.after(100, check_queue)
+        # F13キーが押されたときに実行される。
+        # keyboard側の別スレッドからラベルを直接変更する。
+        lbl_status.config(text="アラーム停止")
 
     # F13キーをグローバルホットキーとして登録する。
+    # アプリが非アクティブな状態でもF13キーを検知できる。
     hotkey = keyboard.add_hotkey("f13", stop_alarm)
 
     try:
-        # キューの定期確認を開始する。
-        root.after(100, check_queue)
-
         # GUIのイベントループを開始する。
         root.mainloop()
     finally:
