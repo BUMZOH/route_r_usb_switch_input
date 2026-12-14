@@ -1,0 +1,2 @@
+# route_r_usb_switch_input
+ルートアールのUSBスイッチケーブル（RI-SWCB1）を使用し、外部スイッチの操作をPythonで検知するためのサンプルプロジェクト
