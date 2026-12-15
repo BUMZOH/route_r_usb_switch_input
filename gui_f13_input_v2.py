@@ -3,16 +3,18 @@
 # リセットボタンで初期表示に戻し、繰り返しテストできるようにする。
 #
 # ＜注意事項・実装方針＞
-# keyboardのコールバックはメインスレッドとは別のスレッドで実行される。
+# F13キーは別スレッドでポーリング監視する。
 # v1では別スレッドからTkinterウィジェットを直接操作しているが、
 # GUIの状態や終了処理のタイミングによってはエラーが発生する可能性がある。
 # 本プログラム（v2）ではqueue.Queue()を使用して通知を受け渡し、
 # Tkinterウィジェットの操作をメインスレッドに集約する。
-# 業務用GUIアプリでは、直接操作する方法よりもこの方式を推奨する。
+# 直接操作で問題が発生する場合や、GUI操作を安全に集約したい場合に使用する。
 # ただし、GUI操作やスレッド間の同期が不要な処理ではキューは必須ではない。
 
 import queue
+import time
 import tkinter as tk
+from threading import Thread
 from tkinter import ttk
 
 import keyboard
@@ -57,7 +59,7 @@ def main():
     btn_reset.pack(side=tk.RIGHT, padx=(10, 0))
 
     def stop_alarm():
-        # ホットキーのコールバックは別スレッドで実行される。
+        # F13キーの立ち上がり検知時に監視スレッドから呼び出される。
         # Tkinterを直接操作せず、キューに通知を登録する。
         event_queue.put("アラーム停止")
 
@@ -76,18 +78,34 @@ def main():
         # 100ミリ秒後に再びキューを確認する。
         root.after(100, check_queue)
 
-    # F13キーをグローバルホットキーとして登録する。
-    hotkey = keyboard.add_hotkey("f13", stop_alarm)
+    def monitor_hotkey():
+        # 前回のキー押下状態を初期化する。
+        previous = False
 
-    try:
-        # キューの定期確認を開始する。
-        root.after(100, check_queue)
+        while True:
+            # 現在のF13キーの押下状態を取得する。
+            pressed = keyboard.is_pressed("f13")
 
-        # GUIのイベントループを開始する。
-        root.mainloop()
-    finally:
-        # ウィンドウを閉じたらホットキーの登録を解除する。
-        keyboard.remove_hotkey(hotkey)
+            # 立ち上がり検知（False → True）。長押しでも1回だけ実行する。
+            if pressed and not previous:
+                stop_alarm()
+
+            # 今回の状態を次回の判定用に保存する。
+            previous = pressed
+
+            # CPU負荷を抑えるため10ms待機する。
+            time.sleep(0.01)
+
+    # 別スレッドでキー監視を開始する。
+    # daemon=Trueにより、メインプログラム終了時に監視スレッドも終了する。
+    thread = Thread(target=monitor_hotkey, daemon=True)
+    thread.start()
+
+    # キューの定期確認を開始する。
+    root.after(100, check_queue)
+
+    # メインスレッドでGUIのイベントループを開始する。
+    root.mainloop()
 
 
 # このファイルを直接実行した場合のみメイン処理を開始する。

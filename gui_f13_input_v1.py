@@ -4,14 +4,16 @@
 #
 # ＜注意事項＞
 # 本プログラムはRI-SWCB1の動作確認を目的とした簡易プログラムである。
-# keyboardのコールバックはメインスレッドとは別のスレッドで実行される。
+# F13キーは別スレッドでポーリング監視する。
 # 本プログラムでは、その別スレッドからTkinterウィジェットを直接操作する。
 # 通常は動作するが、GUIの状態や終了処理のタイミングによっては
 # エラーが発生する可能性がある。
-# 業務用アプリではqueue.Queue()を使用してメインスレッドに通知を渡し、
-# メインスレッドからTkinterウィジェットを操作する方法の方が安全である。
+# シンプルな直接操作を基本形とし、問題がある場合はv2のQueue方式を検討する。
+# 重要なGUIではメインスレッドに操作を集約する方が安全である。
 
+import time
 import tkinter as tk
+from threading import Thread
 from tkinter import ttk
 
 import keyboard
@@ -54,19 +56,34 @@ def main():
 
     def stop_alarm():
         # F13キーが押されたときに実行される。
-        # keyboard側の別スレッドからラベルを直接変更する。
+        # 監視スレッドからラベルを直接変更する。
         lbl_status.config(text="アラーム停止")
 
-    # F13キーをグローバルホットキーとして登録する。
-    # アプリが非アクティブな状態でもF13キーを検知できる。
-    hotkey = keyboard.add_hotkey("f13", stop_alarm)
+    def monitor_hotkey():
+        # 前回のキー押下状態を初期化する。
+        previous = False
 
-    try:
-        # GUIのイベントループを開始する。
-        root.mainloop()
-    finally:
-        # ウィンドウを閉じたらホットキーの登録を解除する。
-        keyboard.remove_hotkey(hotkey)
+        while True:
+            # 現在のF13キーの押下状態を取得する。
+            pressed = keyboard.is_pressed("f13")
+
+            # 立ち上がり検知（False → True）。長押しでも1回だけ実行する。
+            if pressed and not previous:
+                stop_alarm()
+
+            # 今回の状態を次回の判定用に保存する。
+            previous = pressed
+
+            # CPU負荷を抑えるため10ms待機する。
+            time.sleep(0.01)
+
+    # 別スレッドでキー監視を開始する。
+    # daemon=Trueにより、メインプログラム終了時に監視スレッドも終了する。
+    thread = Thread(target=monitor_hotkey, daemon=True)
+    thread.start()
+
+    # メインスレッドでGUIのイベントループを開始する。
+    root.mainloop()
 
 
 # このファイルを直接実行した場合のみメイン処理を開始する。
